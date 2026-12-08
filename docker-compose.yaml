@@ -43,7 +43,7 @@ services:
   # MinIO
   # -------------------------
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: minio
     ports:
       - "9000:9000"   # S3 API
@@ -56,7 +56,78 @@ services:
       - ./data/minio_data:/data
     restart: unless-stopped
 
+  # -------------------------
+  # Triton Inference Server
+  # -------------------------
+  triton:
+    image: nvcr.io/nvidia/tritonserver:24.01-py3
+    container_name: triton
+    ports:
+      - "8008:8000"   # HTTP API
+      - "8009:8001"   # gRPC API
+      - "8010:8002"   # Metrics
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - ./services/inference_service/triton_model_repo:/models
+    command: tritonserver --model-repository=/models
+    shm_size: "1gb"
+    gpus: all
+    restart: unless-stopped
 
-volumes:
-  kafka_data:
-  minio_data:
+  # -------------------------
+  # PostgreSQL
+  # -------------------------
+  postgres:
+    image: postgres:16
+    container_name: trafficsense_postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: trafficsense_user
+      POSTGRES_PASSWORD: trafficsense_password
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - ./data/postgres_data:/var/lib/postgresql/data
+      - ./data/init-db:/docker-entrypoint-initdb.d
+    
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trafficsense_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+
+  # # --------------------------
+  # # MySQL (for ZenML)
+  # # --------------------------
+  # mysql:
+  #   image: mysql:8.0
+  #   environment:
+  #     - MYSQL_ROOT_PASSWORD=password
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./data/mysql_zenml_data:/var/lib/mysql
+
+
+  # # --------------------------
+  # # ZenML Server
+  # # --------------------------
+  # zenml:
+  #   image: zenmldocker/zenml-server
+  #   ports:
+  #     - "8237:8080"
+  #   environment:
+  #     - ZENML_STORE_URL=mysql://root:password@mysql/zenml
+  #   depends_on:
+  #     mysql:
+  #       condition: service_started
+  #   volumes:
+  #     - ./data/zenml_data:/zenml_data
+  #   restart: on-failure
+

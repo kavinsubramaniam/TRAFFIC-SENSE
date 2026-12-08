@@ -57,7 +57,7 @@ class DataDownloader:
             logging.error(f"Error uploading to MinIO: {e}")
 
 
-@step
+@step(enable_cache=False)
 def download_data_step(project_name: str, version_number: int) -> str:
     logging.info(f"Starting data download step for version {version_number}...")
     downloader = DataDownloader(project_name=project_name)

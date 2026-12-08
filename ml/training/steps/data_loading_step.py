@@ -39,6 +39,6 @@ class DataLoader:
         return f"datasets/{self.project_name}/{self.project_name}-{version_number}"
     
 @step(enable_cache=False)
-def data_loading_step(project_name: str, version_number: int) -> str:
+def data_loading_step(project_name: str, version_number: int, dataset_path: str) -> str:
     loader = DataLoader(project_name=project_name)
     return loader.load_data(version_number=version_number)

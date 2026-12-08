@@ -1,0 +1,11 @@
+mlflow
+zenml[server]
+ultralytics
+dotenv
+roboflow
+minio
+fastapi[standard]
+confluent-kafka
+opencv-python-headless
+tritonclient[http]
+supervision
