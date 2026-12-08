@@ -34,3 +34,8 @@ venv/
 # MLflow generated tracking data
 /mlruns/
 mlartifacts/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
