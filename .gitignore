@@ -39,3 +39,5 @@ mlartifacts/
 .env
 .env.*
 !.env.example
+
+artifacts/
