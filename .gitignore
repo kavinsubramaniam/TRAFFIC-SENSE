@@ -27,3 +27,10 @@ venv/
 # Temporary files
 *.log
 .DS_Store
+
+# MLflow tracking database
+/mlflow.db
+
+# MLflow generated tracking data
+/mlruns/
+mlartifacts/
