@@ -4,3 +4,26 @@
 /ml/datasets
 /ml/runs
 /runs
+
+
+# Video files
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.h264
+
+# Generated inference outputs
+services/inference_service/services/inference_service/outputs/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+venv/
+
+# Temporary files
+*.log
+.DS_Store
