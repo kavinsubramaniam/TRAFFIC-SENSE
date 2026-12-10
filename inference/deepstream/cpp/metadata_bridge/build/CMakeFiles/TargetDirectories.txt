@@ -1,3 +1,0 @@
-/workspace/TRAFFIC-SENSE/inference/deepstream/cpp/metadata_bridge/build/CMakeFiles/gsttsinferflag.dir
-/workspace/TRAFFIC-SENSE/inference/deepstream/cpp/metadata_bridge/build/CMakeFiles/edit_cache.dir
-/workspace/TRAFFIC-SENSE/inference/deepstream/cpp/metadata_bridge/build/CMakeFiles/rebuild_cache.dir

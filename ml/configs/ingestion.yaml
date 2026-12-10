@@ -1,0 +1,8 @@
+# Data ingestion: tagged videos in MinIO -> frames -> Roboflow (for labelling)
+video_prefix: raw_videos          # MinIO prefix with the source videos
+tag_key: data_category            # only ingest videos tagged data_category=self
+tag_value: self
+frame_stride: 100                 # keep every 100th frame
+frames_prefix: frames_for_labeling
+roboflow_project: two-wheeler-detection-uyzmj
+upload_log: dataset/uploader_log.csv

@@ -1,43 +1,43 @@
-/.venv
+# --- Local data: videos, datasets and Docker volumes (Postgres, MinIO, Kafka) ---
 /data
+
+# --- Secrets: copy .env.example to .env ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# --- Frontend ---
 /frontend/node_modules
-/ml/datasets
-/ml/runs
-/runs
+/frontend/dist
+*.tsbuildinfo
 
-
-# Video files
+# --- Generated outputs ---
+services/inference_service/outputs/
+services/inference_service/pipeline/deepstream/parser/*.so
 *.mp4
 *.avi
 *.mkv
 *.mov
 *.h264
-
-# Generated inference outputs
-services/inference_service/services/inference_service/outputs/
-
-# Python cache
-__pycache__/
-*.pyc
-
-# Virtual environments
-.venv/
-venv/
-
-# Temporary files
 *.log
-.DS_Store
 
-# MLflow tracking database
+# --- ML: training outputs, local ZenML/MLflow state, pretrained weights ---
+/ml/outputs
+/ml/.zen
+/ml/*.pt
+/ml/mlflow.db
+/ml/mlruns
 /mlflow.db
-
-# MLflow generated tracking data
 /mlruns/
-mlartifacts/
+/runs
 
-# Environment variables and secrets
-.env
-.env.*
-!.env.example
-
+# --- Personal / local files ---
 artifacts/
+.DS_Store

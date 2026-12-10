@@ -1,0 +1,60 @@
+# Secondary model: labels each tracked two-wheeler "helmet" or "no_helmet".
+# Runs the Triton model "helmet_detector" on the crop of every object found
+# by the primary detector (unique_id 1). The model is a YOLOv8 detector; the
+# custom parser reduces its output to one label per crop.
+
+infer_config {
+  unique_id: 2                     # run_pipeline.py reads labels from component 2
+  gpu_ids: [0]                     # first GPU
+  max_batch_size: 1                # one frame (or crop) per inference call
+
+  backend {
+    triton {
+      model_name: "helmet_detector"
+      version: -1                  # -1 = latest version folder (1/)
+      model_repo {
+        root: "../../triton/model_repository"   # relative to this file
+        strict_model_config: true      # use config.pbtxt as written, don't auto-complete it
+        log_level: 1
+      }
+    }
+    output_mem_type: MEMORY_TYPE_CPU   # the C++ parser reads output tensors on the CPU
+  }
+
+  preprocess {
+    network_format: IMAGE_FORMAT_RGB
+    tensor_order: TENSOR_ORDER_LINEAR
+    tensor_name: "images"            # model input name (config.pbtxt)
+    maintain_aspect_ratio: 1         # letterbox: scale without stretching ...
+    symmetric_padding: 1             # ... and pad equally on both sides (as YOLOv8 trains)
+    normalize {
+      scale_factor: 0.003921568627   # 1/255: pixel values 0-255 -> 0-1
+    }
+  }
+
+  postprocess {
+    classification {
+      threshold: 0.35              # minimum score for a helmet / no_helmet label
+      custom_parse_classifier_func: "NvDsInferClassifyHelmet"   # C++: detector output -> one label
+    }
+  }
+
+  custom_lib {
+    path: "/opt/traffic-sense/parser/libnvds_yolo_parser.so"   # built from parser/ in the Dockerfile
+  }
+}
+
+input_control {
+  process_mode: PROCESS_MODE_CLIP_OBJECTS   # secondary model: runs on object crops
+  operate_on_gie_id: 1             # objects found by the two-wheeler detector
+  operate_on_class_ids: [0]        # class 0 = two_wheeler
+  # Re-run on the same tracked object every 10 frames, not every frame.
+  secondary_reinfer_interval: 10
+  object_control {
+    # Skip vehicles too small to see a helmet on (pixels at 1920x1080).
+    bbox_filter {
+      min_width: 24
+      min_height: 48
+    }
+  }
+}

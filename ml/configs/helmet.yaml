@@ -1,0 +1,15 @@
+# Helmet classifier (secondary model, runs on rider crops in DeepStream)
+name: helmet_detector
+roboflow_project: helmet-detection-tktfc
+dataset_version: 2                # the version the served model was trained on
+num_classes: 2                    # helmet, no_helmet
+triton_model: helmet_detector
+
+base_model: yolov8m.pt
+epochs: 50
+imgsz: 640
+batch: 4
+workers: 2
+patience: 20
+device: "0"
+export_opset: 19

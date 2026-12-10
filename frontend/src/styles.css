@@ -441,3 +441,11 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+.plate-input {
+  width: 9.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9d6dd;
+  border-radius: 10px;
+  text-transform: uppercase;
+}

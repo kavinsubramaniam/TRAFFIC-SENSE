@@ -1,11 +1,9 @@
-mlflow
-zenml[server]
-ultralytics
-dotenv
-roboflow
-minio
-fastapi[standard]
-confluent-kafka
-opencv-python-headless
-tritonclient[http]
-supervision
+# One local virtual environment for development and tests (Python 3.10):
+#     python -m venv .venv && .venv/bin/pip install -r requirements.txt
+# Each service also has its own requirements.txt, used by its Dockerfile.
+-r services/api_gateway/requirements.txt
+-r services/user_service/requirements.txt
+-r services/challan_service/requirements.txt
+-r services/inference_service/requirements.txt
+-r ml/requirements.txt
+pytest

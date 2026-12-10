@@ -1,3 +1,16 @@
+/**
+ * MODULE: StaffDashboard.tsx
+ *
+ * Purpose:
+ *     Staff home page: the violation review queue and the challan ledger.
+ *
+ * Responsibilities:
+ *     - Load violations and challans (load).
+ *     - Let the verifier type the plate and confirm or reject each pending
+ *       violation (handleStatusUpdate).
+ *     - Show confirmed and rejected violations and the issued challans.
+ */
+
 import { useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "../components/AppShell";
@@ -7,15 +20,57 @@ import { buildEvidenceUrl, fetchChallans, fetchViolations, updateViolationStatus
 import { useAuth } from "../state/AuthContext";
 import type { Challan, Violation } from "../types";
 
+/**
+ * Purpose:
+ *     The verifier's workspace: review pending violations and see the outcomes.
+ *
+ * Inputs:
+ *     None.
+ *
+ * Process:
+ *     1. When the user is known, load violations and challans (load).
+ *     2. Split the violations by status (recomputed only when they change).
+ *     3. Show counts, the pending queue with evidence links, plate inputs and
+ *        Confirm/Reject buttons, and the outcome tables.
+ *
+ * Output:
+ *     The page element.
+ *
+ * Why:
+ *     Human in the loop: the pipeline does not read number plates. The verifier
+ *     opens the evidence image, types the plate, and confirms; the server
+ *     checks the plate is a registered vehicle and issues the challan.
+ */
 export default function StaffDashboard() {
   const { user } = useAuth();
   const [violations, setViolations] = useState<Violation[]>([]);
   const [challans, setChallans] = useState<Challan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  // The violation whose decision is being sent (its buttons are disabled).
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  // Plate numbers typed by the verifier, per pending violation (human in the loop).
+  const [plates, setPlates] = useState<Record<number, string>>({});
 
   useEffect(() => {
+    /**
+     * Purpose:
+     *     Load violations and challans into the page's state.
+     *
+     * Inputs:
+     *     None.
+     *
+     * Process:
+     *     1. Stop if nobody is signed in.
+     *     2. Show the loading state and clear any old error.
+     *     3. Fetch violations and challans in parallel and store both.
+     *     4. Show the error message if a request fails ("Unable to load staff
+     *        dashboard").
+     *     5. Clear the loading state either way.
+     *
+     * Output:
+     *     Nothing; the results go into React state.
+     */
     async function load() {
       if (!user) {
         return;
@@ -26,8 +81,8 @@ export default function StaffDashboard() {
 
       try {
         const [violationsResponse, challansResponse] = await Promise.all([
-          fetchViolations(user.token),
-          fetchChallans(user.token)
+          fetchViolations(),
+          fetchChallans()
         ]);
         setViolations(violationsResponse);
         setChallans(challansResponse);
@@ -38,9 +93,10 @@ export default function StaffDashboard() {
       }
     }
 
-    void load();
+    void load(); // effects can't be async, so the promise is started and ignored
   }, [user]);
 
+  // Derived lists, recomputed only when the violations change.
   const confirmedCount = useMemo(
     () => violations.filter((violation) => violation.status === "confirmed").length,
     [violations]
@@ -66,6 +122,28 @@ export default function StaffDashboard() {
     [violations]
   );
 
+  /**
+   * Purpose:
+   *     Send a decision for one violation, then refresh the challans.
+   *
+   * Inputs:
+   *     violationId:
+   *         The violation being reviewed.
+   *     newStatus:
+   *         "confirmed" (sends the typed plate) or "rejected".
+   *
+   * Process:
+   *     1. Disable that violation's buttons and clear the error.
+   *     2. Send the decision, with the trimmed plate when confirming.
+   *     3. Replace the violation in the list with the server's updated copy.
+   *     4. Reload the challans (confirming may have issued one) and forget the
+   *        typed plate.
+   *     5. Show the server's error on failure (e.g. unregistered plate); re-
+   *        enable the buttons.
+   *
+   * Output:
+   *     Nothing.
+   */
   async function handleStatusUpdate(violationId: number, newStatus: string) {
     if (!user) {
       return;
@@ -75,15 +153,19 @@ export default function StaffDashboard() {
     setError("");
 
     try {
-      const updatedViolation = await updateViolationStatus(user.token, violationId, newStatus);
+      const plate = newStatus === "confirmed" ? plates[violationId]?.trim() : undefined;
+      const updatedViolation = await updateViolationStatus(violationId, newStatus, plate);
       setViolations((current) =>
         current.map((violation) =>
           violation.violation_id === updatedViolation.violation_id ? updatedViolation : violation
         )
       );
 
-      const refreshedChallans = await fetchChallans(user.token);
+      // Confirming may have issued a challan, so reload the ledger.
+      const refreshedChallans = await fetchChallans();
       setChallans(refreshedChallans);
+      // Drop the typed plate for this violation; it has left the queue.
+      setPlates(({ [violationId]: _done, ...rest }) => rest);
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : "Unable to update violation status");
     } finally {
@@ -111,13 +193,12 @@ export default function StaffDashboard() {
         <>
           <DataTable<Violation>
             title="Violation Review Queue"
-            description="Only pending violations appear here. Confirmed and rejected items move to their own sections."
+            description="Open the evidence, type the number plate you can read, then confirm. Reject if there is no violation or the plate is unreadable."
             rows={pendingViolations}
             emptyText="No pending violations are available right now."
             tableWrapClassName="table-wrap-scroll-y"
             columns={[
               { key: "violation_id", header: "Violation ID", render: (violation) => violation.violation_id },
-              { key: "vehicle_number", header: "Vehicle Number", render: (violation) => violation.vehicle_number },
               { key: "type", header: "Type", render: (violation) => violation.violation_type },
               { key: "source", header: "Source", render: (violation) => violation.source },
               {
@@ -125,7 +206,6 @@ export default function StaffDashboard() {
                 header: "Confidence",
                 render: (violation) => `${(violation.confidence_score * 100).toFixed(1)}%`
               },
-              { key: "status", header: "Status", render: (violation) => violation.status },
               {
                 key: "evidence",
                 header: "Evidence",
@@ -136,12 +216,28 @@ export default function StaffDashboard() {
                 )
               },
               {
+                key: "plate",
+                header: "Number Plate",
+                render: (violation) => (
+                  <input
+                    aria-label={`Number plate for violation ${violation.violation_id}`}
+                    className="plate-input"
+                    placeholder="e.g. TN01AB1234"
+                    value={plates[violation.violation_id] ?? ""}
+                    onChange={(event) =>
+                      setPlates((current) => ({ ...current, [violation.violation_id]: event.target.value }))
+                    }
+                  />
+                )
+              },
+              {
                 key: "actions",
                 header: "Actions",
                 render: (violation) => (
                   <div className="row-actions">
                     <button
-                      disabled={updatingId === violation.violation_id}
+                      disabled={updatingId === violation.violation_id || !plates[violation.violation_id]?.trim()}
+                      title="Enter the number plate first"
                       onClick={() => void handleStatusUpdate(violation.violation_id, "confirmed")}
                       type="button"
                     >
@@ -169,7 +265,7 @@ export default function StaffDashboard() {
             tableWrapClassName="table-wrap-scroll-y"
             columns={[
               { key: "violation_id", header: "Violation ID", render: (violation) => violation.violation_id },
-              { key: "vehicle_number", header: "Vehicle Number", render: (violation) => violation.vehicle_number },
+              { key: "vehicle_number", header: "Vehicle Number", render: (violation) => violation.vehicle_number ?? "—" },
               { key: "type", header: "Type", render: (violation) => violation.violation_type },
               { key: "source", header: "Source", render: (violation) => violation.source },
               {
@@ -198,7 +294,7 @@ export default function StaffDashboard() {
             tableWrapClassName="table-wrap-scroll-y"
             columns={[
               { key: "violation_id", header: "Violation ID", render: (violation) => violation.violation_id },
-              { key: "vehicle_number", header: "Vehicle Number", render: (violation) => violation.vehicle_number },
+              { key: "vehicle_number", header: "Vehicle Number", render: (violation) => violation.vehicle_number ?? "—" },
               { key: "type", header: "Type", render: (violation) => violation.violation_type },
               { key: "source", header: "Source", render: (violation) => violation.source },
               {

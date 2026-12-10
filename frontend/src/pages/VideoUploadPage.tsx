@@ -1,3 +1,15 @@
+/**
+ * MODULE: VideoUploadPage.tsx
+ *
+ * Purpose:
+ *     Staff page: video uploads and the processing job list.
+ *
+ * Responsibilities:
+ *     - Poll the job list every 4 seconds while the page is open (loadJobs).
+ *     - Upload a chosen video with its options (handleSubmit).
+ *     - Show job counts and each job's status and result.
+ */
+
 import { FormEvent, useEffect, useState } from "react";
 
 import { AppShell } from "../components/AppShell";
@@ -7,12 +19,33 @@ import { fetchInferenceJobs, uploadInferenceVideo } from "../lib/api";
 import { useAuth } from "../state/AuthContext";
 import type { InferenceJob } from "../types";
 
+/**
+ * Purpose:
+ *     Upload traffic videos and follow their processing jobs.
+ *
+ * Inputs:
+ *     None.
+ *
+ * Process:
+ *     1. When the user is known, load the jobs and poll every 4 seconds
+ *        (loadJobs).
+ *     2. Stop polling and ignore late responses when the page closes or the
+ *        user changes.
+ *     3. Show the upload form (file, frame stride, save output) and the job
+ *        table.
+ *
+ * Output:
+ *     The page element.
+ *
+ * Why:
+ *     The upload goes straight to the inference service, which answers at once
+ *     with a queued job. Processing takes minutes, so the list is polled.
+ */
 export default function VideoUploadPage() {
   const { user } = useAuth();
   const [jobs, setJobs] = useState<InferenceJob[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [frameStride, setFrameStride] = useState(5);
-  const [maxFrames, setMaxFrames] = useState("");
   const [saveOutput, setSaveOutput] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isLoadingJobs, setIsLoadingJobs] = useState(true);
@@ -24,11 +57,29 @@ export default function VideoUploadPage() {
       return;
     }
 
+    // Set on unmount, so a response that arrives later doesn't update a
+    // page that is gone.
     let isCancelled = false;
 
+    /**
+     * Purpose:
+     *     Fetch the job list (the first call and every poll).
+     *
+     * Inputs:
+     *     None.
+     *
+     * Process:
+     *     1. Fetch the jobs.
+     *     2. If the page is still open, store them and clear the error, or show
+     *        the error.
+     *     3. Clear the loading state.
+     *
+     * Output:
+     *     Nothing; the jobs go into React state.
+     */
     async function loadJobs() {
       try {
-        const response = await fetchInferenceJobs(user.token);
+        const response = await fetchInferenceJobs();
         if (!isCancelled) {
           setJobs(response);
           setError("");
@@ -47,12 +98,32 @@ export default function VideoUploadPage() {
       void loadJobs();
     }, 4000);
 
+    // Cleanup: stop polling when the page closes or the user changes.
     return () => {
       isCancelled = true;
       window.clearInterval(intervalId);
     };
   }, [user]);
 
+  /**
+   * Purpose:
+   *     Upload the chosen file and add the queued job to the top of the list.
+   *
+   * Inputs:
+   *     event:
+   *         The form's submit event.
+   *
+   * Process:
+   *     1. Stop the browser's form submit; do nothing without a user or a file.
+   *     2. Disable the form and clear old messages.
+   *     3. Upload the file with the frame stride and save-output option.
+   *     4. Put the new job first, reset the form and show a success message, or
+   *        show the error.
+   *     5. Re-enable the form.
+   *
+   * Output:
+   *     Nothing.
+   */
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!user || !selectedFile) {
@@ -65,15 +136,12 @@ export default function VideoUploadPage() {
 
     try {
       const createdJob = await uploadInferenceVideo(
-        user.token,
         selectedFile,
         frameStride,
-        maxFrames.trim() ? Number(maxFrames) : null,
         saveOutput
       );
       setJobs((current) => [createdJob, ...current]);
       setSelectedFile(null);
-      setMaxFrames("");
       setSaveOutput(false);
       setSuccessMessage(
         `Upload accepted. Job #${createdJob.job_id} is now queued${createdJob.save_output ? " with output video saving enabled" : ""}.`
@@ -140,17 +208,6 @@ export default function VideoUploadPage() {
               />
             </div>
 
-            <div className="field">
-              <label htmlFor="maxFrames">Max Frames</label>
-              <input
-                id="maxFrames"
-                min={1}
-                type="number"
-                value={maxFrames}
-                onChange={(event) => setMaxFrames(event.target.value)}
-                placeholder="Optional"
-              />
-            </div>
           </div>
 
           <label className="checkbox-field" htmlFor="saveOutput">

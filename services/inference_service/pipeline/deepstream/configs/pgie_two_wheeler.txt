@@ -1,0 +1,60 @@
+# Primary detector: finds two-wheelers in every frame.
+# Runs the Triton model "two_wheeler_detector" in-process (Triton C-API).
+# Relative paths are resolved from this file's folder.
+
+infer_config {
+  unique_id: 1                     # this model's ID; the helmet model operates on its objects
+  gpu_ids: [0]                     # first GPU
+  max_batch_size: 1                # one frame (or crop) per inference call
+
+  backend {
+    triton {
+      model_name: "two_wheeler_detector"
+      version: -1                  # -1 = latest version folder (1/)
+      model_repo {
+        root: "../../triton/model_repository"   # relative to this file
+        strict_model_config: true      # use config.pbtxt as written, don't auto-complete it
+        log_level: 1
+      }
+    }
+    output_mem_type: MEMORY_TYPE_CPU   # the C++ parser reads output tensors on the CPU
+  }
+
+  # YOLOv8 letterbox: RGB, scaled to 0-1, aspect ratio kept, padding centered.
+  preprocess {
+    network_format: IMAGE_FORMAT_RGB
+    tensor_order: TENSOR_ORDER_LINEAR
+    tensor_name: "images"            # model input name (config.pbtxt)
+    maintain_aspect_ratio: 1         # letterbox: scale without stretching ...
+    symmetric_padding: 1             # ... and pad equally on both sides (as YOLOv8 trains)
+    normalize {
+      scale_factor: 0.003921568627   # 1/255: pixel values 0-255 -> 0-1
+    }
+  }
+
+  postprocess {
+    labelfile_path: "labels_two_wheeler.txt"
+    detection {
+      num_detected_classes: 1
+      custom_parse_bbox_func: "NvDsInferParseYoloV8"   # C++: YOLOv8 output -> boxes
+      per_class_params {
+        key: 0
+        value { pre_threshold: 0.4 }   # drop boxes below 40% confidence before NMS
+      }
+      nms {
+        confidence_threshold: 0.4
+        iou_threshold: 0.45        # merge boxes overlapping more than 45%
+        topk: 100                  # keep at most 100 vehicles per frame
+      }
+    }
+  }
+
+  custom_lib {
+    path: "/opt/traffic-sense/parser/libnvds_yolo_parser.so"   # built from parser/ in the Dockerfile
+  }
+}
+
+input_control {
+  process_mode: PROCESS_MODE_FULL_FRAME   # primary model: whole frame
+  interval: 0                      # frames to skip between runs; set per job (--interval)
+}

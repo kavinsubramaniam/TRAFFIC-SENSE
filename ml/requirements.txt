@@ -1,0 +1,16 @@
+# ML pipelines (ingestion, training, export). Python 3.10, from ml/: pip install -r requirements.txt
+zenml==0.92.0
+ultralytics==8.4.227
+mlflow==3.18.0
+torch==2.14.1
+onnx==1.23.2
+roboflow==1.7.5
+minio==7.2.20
+av==17.1.0
+opencv-python-headless==5.1.0.95
+numpy==2.2.6
+PyYAML==6.0.4
+python-dotenv==1.2.4
+
+# tests
+pytest

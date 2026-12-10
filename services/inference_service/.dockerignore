@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.env
+outputs/
+tests/
+.pytest_cache/
+pipeline/deepstream/parser/*.so
+Dockerfile
+.dockerignore

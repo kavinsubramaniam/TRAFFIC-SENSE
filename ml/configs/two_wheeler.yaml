@@ -1,0 +1,15 @@
+# Two-wheeler detector (primary model in DeepStream)
+name: two_wheeler_detector
+roboflow_project: two-wheeler-detection-uyzmj
+dataset_version: 5                # the version the served model was trained on
+num_classes: 1                    # two_wheeler
+triton_model: two_wheeler_detector
+
+base_model: yolo11m.pt
+epochs: 100
+imgsz: 640                        # Triton input is 640x640
+batch: 8
+workers: 2
+patience: 20
+device: "0"
+export_opset: 19

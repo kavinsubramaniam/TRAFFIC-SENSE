@@ -1,0 +1,7 @@
+fastapi==0.115.8
+uvicorn==0.54.0
+python-dotenv==1.2.4
+SQLAlchemy==2.0.58
+psycopg2-binary==2.9.13
+httpx==0.29.0
+confluent-kafka==2.16.2

@@ -1,133 +1,174 @@
-version: "3.8"
+# =============================================================================
+# TrafficSense: the whole backend in one file.
+#
+#   docker compose up -d --build                 start everything
+#   docker compose up -d postgres kafka minio    infrastructure only (run services locally)
+#
+# Network boundary (docs/infrastructure.md):
+#   public          api_gateway :8000, inference_service :8004 (direct video upload)
+#   private         user and challan services and the consumer: no published
+#                   ports, reachable only from other containers on the backend network
+#   localhost only  postgres, kafka, minio: bound to 127.0.0.1 for dev tools
+#                   (seeding, ML pipelines, consoles), never to the network
+#
+# Configuration comes from .env (copy .env.example). Compose also reads .env
+# for the ${VAR:-default} values below, so passwords live there, not here; the
+# defaults are for local development only. .env holds the localhost
+# addresses used when you run a service with `python app.py`; x-docker-env below
+# replaces them with container names inside Docker. Data lives in ./data.
+# =============================================================================
 
+# Addresses inside the private network (service names instead of localhost).
+# Merged into every application service's environment.
+x-docker-env: &docker-env
+  USER_SERVICE_DB_URL: postgresql://${POSTGRES_USER:-trafficsense_user}:${POSTGRES_PASSWORD:-trafficsense_password}@postgres:5432/user_service_db
+  CHALLAN_SERVICE_DB_URL: postgresql://${POSTGRES_USER:-trafficsense_user}:${POSTGRES_PASSWORD:-trafficsense_password}@postgres:5432/challan_service_db
+  INFERENCE_SERVICE_DB_URL: postgresql://${POSTGRES_USER:-trafficsense_user}:${POSTGRES_PASSWORD:-trafficsense_password}@postgres:5432/inference_db
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092        # Kafka's internal listener
+  MINIO_ENDPOINT: minio:9000
+  USER_SERVICE_HOST: user_service             # used by the gateway and by challan_service (vehicles)
+  CHALLAN_SERVICE_HOST: challan_service
+  INFERENCE_SERVICE_HOST: inference_service
 
 services:
 
-  # -------------------------
-  # Kafka (KRaft mode) 
-  # -------------------------
-  kafka:
+  # ---------------------------------------------------------------------------
+  # Infrastructure (localhost only)
+  # ---------------------------------------------------------------------------
+
+  postgres:                       # one database per service (infra/postgres/init.sql)
+    image: postgres:16
+    container_name: trafficsense_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-trafficsense_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trafficsense_password}
+    ports:
+      - "127.0.0.1:5432:5432"     # host tools only (seed script, psql, ML pipelines)
+    volumes:
+      - ./data/postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d   # runs init.sql on first start only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]   # $$: expanded inside the container
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  kafka:                          # single-node Kafka in KRaft mode (no ZooKeeper)
     image: confluentinc/cp-kafka:7.8.3
     container_name: kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"     # EXTERNAL listener, host tools only
     environment:
-      # ---- KRaft ----
       KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_PROCESS_ROLES: "broker,controller"          # this node is both
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
       CLUSTER_ID: "streamstore-cluster"
-
-      # ---- Listeners ----
-      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      # Two client listeners: containers use kafka:29092, the host uses localhost:9092.
+      # A client connects to whatever address the broker advertises, so each
+      # network needs its own advertised address.
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:29092,EXTERNAL://localhost:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
       KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
-
-      # ---- Single node replication ----
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1         # single node: no replicas
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-
-      # ---- Logs ----
       KAFKA_LOG_DIRS: "/var/lib/kafka/data"
-
     volumes:
       - ./data/kafka_data:/var/lib/kafka/data
-
     restart: unless-stopped
 
-
-  # -------------------------
-  # MinIO
-  # -------------------------
-  minio:
+  minio:                          # S3-compatible object storage: videos, frames, datasets, evidence
     image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: minio
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web console
+      - "127.0.0.1:9000:9000"     # S3 API (ML pipelines on the host)
+      - "127.0.0.1:9001:9001"     # web console
     environment:
-      MINIO_ROOT_USER: admin
-      MINIO_ROOT_PASSWORD: password123
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-admin}       # the services log in with these (.env)
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-password123}
     command: server /data --console-address ":9001"
     volumes:
       - ./data/minio_data:/data
     restart: unless-stopped
 
-  # -------------------------
-  # Triton Inference Server
-  # -------------------------
-  triton:
-    image: nvcr.io/nvidia/tritonserver:24.01-py3
-    container_name: triton
+  # ---------------------------------------------------------------------------
+  # Public entry points
+  # ---------------------------------------------------------------------------
+
+  api_gateway:                    # :8000  every browser request except video uploads
+    build: ./services/api_gateway
+    image: traffic-sense-api-gateway
+    container_name: api_gateway
     ports:
-      - "8008:8000"   # HTTP API
-      - "8009:8001"   # gRPC API
-      - "8010:8002"   # Metrics
-    environment:
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: compute,utility
-    volumes:
-      - ./services/inference_service/triton_model_repo:/models
-    command: tritonserver --model-repository=/models
-    shm_size: "1gb"
-    gpus: all
+      - "8000:8000"
+    env_file: .env
+    environment: *docker-env
+    depends_on: [user_service, challan_service, inference_service]
     restart: unless-stopped
 
-  # -------------------------
-  # PostgreSQL
-  # -------------------------
-  postgres:
-    image: postgres:16
-    container_name: trafficsense_postgres
+  inference_service:              # :8004  direct video upload; DeepStream + Triton on the GPU
+    build: ./services/inference_service
+    image: traffic-sense-inference
+    container_name: inference_service
+    ports:
+      - "8004:8004"               # public on purpose: uploads skip the gateway (cookie checked here)
+    env_file: .env
+    environment:
+      <<: *docker-env
+      INFERENCE_OUTPUT_DIR: /app/outputs
+    volumes:
+      - ./data/inference_outputs:/app/outputs   # annotated videos when save_output=true
+    shm_size: "1gb"               # GStreamer/DeepStream share frames through /dev/shm
+    gpus: all                     # needs the NVIDIA Container Toolkit
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_started}
+      minio: {condition: service_started}
     restart: unless-stopped
 
-    environment:
-      POSTGRES_USER: trafficsense_user
-      POSTGRES_PASSWORD: trafficsense_password
+  # ---------------------------------------------------------------------------
+  # Private services: no `ports:`, so nothing outside Docker can reach them.
+  # They trust the gateway's X-User-* headers, which is safe only because of this.
+  # ---------------------------------------------------------------------------
 
-    ports:
-      - "5432:5432"
+  user_service:                   # :8001  login, profile, logout, registered vehicles
+    build: ./services/user_service
+    image: traffic-sense-user-service
+    container_name: user_service
+    env_file: .env
+    environment: *docker-env
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
 
-    volumes:
-      - ./data/postgres_data:/var/lib/postgresql/data
-      - ./data/init-db:/docker-entrypoint-initdb.d
-    
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U trafficsense_user"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+  challan_service:                # :8005  violation review and challans (HTTP API)
+    build: ./services/challan_service
+    image: traffic-sense-challan-service
+    container_name: challan_service
+    env_file: .env
+    environment: *docker-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      user_service: {condition: service_started}   # plate checks and citizen challans
+    restart: unless-stopped
 
+  challan_consumer:               # Kafka consumer: violation_events -> violations table
+    image: traffic-sense-challan-service   # same image as challan_service, different command
+    container_name: challan_consumer
+    command: ["python", "consumer.py"]
+    env_file: .env
+    environment: *docker-env
+    depends_on:
+      challan_service: {condition: service_started}
+      kafka: {condition: service_started}
+    restart: unless-stopped
 
-
-  # # --------------------------
-  # # MySQL (for ZenML)
-  # # --------------------------
-  # mysql:
-  #   image: mysql:8.0
-  #   environment:
-  #     - MYSQL_ROOT_PASSWORD=password
-  #   restart: unless-stopped
-  #   volumes:
-  #     - ./data/mysql_zenml_data:/var/lib/mysql
-
-
-  # # --------------------------
-  # # ZenML Server
-  # # --------------------------
-  # zenml:
-  #   image: zenmldocker/zenml-server
-  #   ports:
-  #     - "8237:8080"
-  #   environment:
-  #     - ZENML_STORE_URL=mysql://root:password@mysql/zenml
-  #   depends_on:
-  #     mysql:
-  #       condition: service_started
-  #   volumes:
-  #     - ./data/zenml_data:/zenml_data
-  #   restart: on-failure
+# Every service joins this one private network and finds the others by
+# service name (http://user_service:8001, postgres:5432, kafka:29092).
+networks:
+  default:
+    name: trafficsense_backend
 

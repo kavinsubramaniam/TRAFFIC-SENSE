@@ -1,3 +1,14 @@
+/**
+ * MODULE: CitizenDashboard.tsx
+ *
+ * Purpose:
+ *     Citizen home page.
+ *
+ * Responsibilities:
+ *     - Load and show the citizen's vehicles and the challans issued to them
+ *       (CitizenDashboard).
+ */
+
 import { useEffect, useState } from "react";
 
 import { AppShell } from "../components/AppShell";
@@ -7,6 +18,27 @@ import { fetchChallans, fetchCitizenVehicles } from "../lib/api";
 import { useAuth } from "../state/AuthContext";
 import type { Challan, Vehicle } from "../types";
 
+/**
+ * Purpose:
+ *     A citizen's vehicles and the challans issued to them.
+ *
+ * Inputs:
+ *     None.
+ *
+ * Process:
+ *     1. Read the signed-in user.
+ *     2. When the user is known, load vehicles and challans in parallel (load).
+ *     3. Show counts, the vehicle table and the challan table, or the loading
+ *        or error state.
+ *
+ * Output:
+ *     The page element.
+ *
+ * Why:
+ *     Both lists come from the server already limited to this citizen: the
+ *     vehicle service refuses other citizens' IDs, and the challan service
+ *     returns only challans on the citizen's own vehicles.
+ */
 export default function CitizenDashboard() {
   const { user } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -15,6 +47,25 @@ export default function CitizenDashboard() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    /**
+     * Purpose:
+     *     Load the citizen's vehicles and challans into the page's state.
+     *
+     * Inputs:
+     *     None.
+     *
+     * Process:
+     *     1. Stop if nobody is signed in.
+     *     2. Show the loading state and clear any old error.
+     *     3. Fetch the vehicles (by the user's ID) and the challans in parallel
+     *        and store both.
+     *     4. Show the error message if a request fails ("Unable to load citizen
+     *        dashboard").
+     *     5. Clear the loading state either way.
+     *
+     * Output:
+     *     Nothing; the results go into React state.
+     */
     async function load() {
       if (!user) {
         return;
@@ -25,8 +76,8 @@ export default function CitizenDashboard() {
 
       try {
         const [vehicleResponse, challanResponse] = await Promise.all([
-          fetchCitizenVehicles(user.token, user.loginId),
-          fetchChallans(user.token)
+          fetchCitizenVehicles(user.userId),
+          fetchChallans()
         ]);
         setVehicles(vehicleResponse);
         setChallans(challanResponse);
@@ -37,7 +88,7 @@ export default function CitizenDashboard() {
       }
     }
 
-    void load();
+    void load(); // effects can't be async, so the promise is started and ignored
   }, [user]);
 
   return (
@@ -68,7 +119,7 @@ export default function CitizenDashboard() {
             emptyText="No vehicles were found for this citizen."
             columns={[
               { key: "vehicle_number", header: "Vehicle Number", render: (vehicle) => vehicle.vehicle_number },
-              { key: "owner_dl", header: "Owner DL", render: (vehicle) => vehicle.owner_dl },
+              { key: "owner_citizen_id", header: "Owner (citizen ID)", render: (vehicle) => vehicle.owner_citizen_id },
               {
                 key: "created_at",
                 header: "Created At",

@@ -1,0 +1,30 @@
+# Triton model configuration for "helmet_detector" (YOLOv8, 2 classes: helmet, no_helmet).
+# Loaded in-process by DeepStream's nvinferserver (see deepstream/configs/).
+# The ONNX file lives in 1/model.onnx; "1" is the model version.
+
+name: "helmet_detector"                  # must match the folder name and model_name in the DeepStream config
+platform: "onnxruntime_onnx"   # run the ONNX file with ONNX Runtime
+
+max_batch_size: 0              # 0 = the batch dimension is part of dims below (fixed batch of 1)
+
+input [
+  {
+    name: "images"             # input tensor name in the ONNX graph
+    data_type: TYPE_FP32
+    dims: [1,3,640,640]        # batch, RGB channels, height, width
+  }
+]
+
+output [
+  {
+    name: "output0"
+    data_type: TYPE_FP32
+    dims: [1,6,8400]          # batch, 4 box values + 1 score per class, 8400 candidate boxes
+  }
+]
+
+instance_group [
+  {
+    kind: KIND_GPU             # run on the GPU
+  }
+]

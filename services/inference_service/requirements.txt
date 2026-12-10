@@ -1,0 +1,11 @@
+fastapi[standard]==0.115.8
+uvicorn==0.54.0
+SQLAlchemy==2.0.58
+psycopg2-binary==2.9.13
+python-dotenv==1.2.4
+python-jose==3.5.0
+minio==7.2.20
+confluent-kafka==2.16.2
+httpx==0.29.0
+opencv-python-headless
+numpy
