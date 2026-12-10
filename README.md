@@ -31,7 +31,7 @@ flowchart LR
     C -- "plate check, citizen's vehicles" --> U
     I -- "violation event (no plate)" --> K --> CC
     I -- "evidence crop" --> M
-    U & V & C & CC & I --> PG
+    U & C & CC & I --> PG
 ```
 
 - **The gateway authenticates; each service authorizes.** The gateway verifies the HTTP-only JWT cookie and forwards `X-User-Id` and `X-User-Role`. Every route declares the roles it allows.
